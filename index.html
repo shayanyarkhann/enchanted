@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Enchanted</title>
+<meta name="claude:search" content="An augmented reality garden for Android phones: a small hexagonal keepsake box appears on your table, and when tapped it unfolds like a flower, glowing lilies grow and bloom, and a tiny luminous axolotl-like creature climbs out to explore. Includes a 3D preview on a virtual table for devices without AR. Similar to AR pet and magical creature experiences.">
+<meta name="theme-color" content="#120e18">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;1,500&family=Inter:wght@400;500&display=swap">
+<style>
+:root{--night:#120e18;--ink:#f6eef8;--soft:#cdbfd8;--lily:#e5427f;--lav:#bba9ff;--glass:rgba(22,15,30,.52);--line:rgba(255,255,255,.16)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--night);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none}
+button{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/OrbitControls.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/controls/OrbitControls.js","three/addons/XREstimatedLight.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/webxr/XREstimatedLight.js","three/addons/RoomEnvironment.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/environments/RoomEnvironment.js","three/addons/BufferGeometryUtils.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/utils/BufferGeometryUtils.js"}}</script>
+</head>
+<body>
+<style>
+#stage,#stage canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#intro{position:fixed;inset:0;display:grid;place-items:center;padding:24px max(24px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));
+  background:radial-gradient(120% 80% at 50% 108%,#3a1830 0%,rgba(58,24,48,0) 60%),radial-gradient(90% 60% at 50% -10%,#221a3a 0%,rgba(34,26,58,0) 70%),var(--night);z-index:5;transition:opacity .6s}
+#intro.gone{opacity:0;pointer-events:none}
+.card{width:min(440px,100%);text-align:center;position:relative}
+.sigil{width:132px;height:132px;margin:0 auto 18px;position:relative}
+.sigil i{position:absolute;left:50%;top:50%;width:26px;height:66px;margin:-66px 0 0 -13px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;
+  background:linear-gradient(#ffd9ea,#e5427f 70%,#8f1a4c);transform-origin:50% 100%;opacity:.92;box-shadow:0 0 18px rgba(229,66,127,.55);animation:breathe 5s ease-in-out infinite}
+.sigil b{position:absolute;inset:50% auto auto 50%;width:12px;height:12px;margin:-6px;border-radius:50%;background:#f3f6a8;box-shadow:0 0 22px 6px rgba(243,246,168,.55)}
+@keyframes breathe{50%{filter:brightness(1.18);box-shadow:0 0 28px rgba(229,66,127,.8)}}
+h1{font:italic 500 clamp(36px,9vw,50px)/1.05 'Cormorant Garamond',Georgia,serif;margin:0 0 14px;letter-spacing:.005em}
+.lede{color:var(--soft);margin:0 auto 26px;max-width:34ch}
+.go{display:block;width:100%;min-height:54px;border:0;border-radius:999px;background:linear-gradient(180deg,#f0588f,#c92e69);color:#fff;font-weight:500;font-size:17px;
+  box-shadow:0 10px 30px rgba(229,66,127,.35),inset 0 1px 0 rgba(255,255,255,.35);cursor:pointer}
+.go:disabled{background:#3a2f44;box-shadow:none;color:#a99bb5}
+.alt{margin-top:12px;min-height:46px;width:100%;border:1px solid var(--line);border-radius:999px;background:transparent;cursor:pointer;color:var(--ink)}
+.go:focus-visible,.alt:focus-visible,#bar button:focus-visible{outline:2px solid var(--lav);outline-offset:3px}
+#why{margin:16px auto 0;color:#f3c6d8;font-size:14px;max-width:38ch;min-height:1px}
+.fine{margin-top:18px;color:#8f829c;font-size:13px}
+</style>
+<div id="stage"></div>
+<section id="intro" aria-labelledby="t">
+  <div class="card">
+    <div class="sigil" aria-hidden="true"><i style="transform:rotate(0deg)"></i><i style="transform:rotate(60deg)"></i><i style="transform:rotate(120deg)"></i><i style="transform:rotate(180deg)"></i><i style="transform:rotate(240deg)"></i><i style="transform:rotate(300deg)"></i><b></b></div>
+    <h1 id="t">Something small is waiting</h1>
+    <p class="lede">Point your phone at a table or the floor and look closely. A box will appear. Open it, and meet whoever lives inside.</p>
+    <button class="go" id="begin" disabled>Checking your phone…</button>
+    <button class="alt" id="view3d">View in 3D instead</button>
+    <p id="why" role="status"></p>
+    <p class="fine">Uses your camera for augmented reality. Nothing is recorded or sent anywhere.</p>
+  </div>
+</section>
+
+<style>
+#overlay{position:fixed;inset:0;pointer-events:none;z-index:4;font-size:15px}
+#overlay.off{display:none}
+.pill{background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:999px;box-shadow:0 8px 28px rgba(0,0,0,.25)}
+#toast{position:absolute;left:50%;top:max(18px,env(safe-area-inset-top));transform:translate(-50%,-12px);padding:10px 18px;opacity:0;transition:.35s;max-width:calc(100% - 32px);text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#hint{position:absolute;left:50%;bottom:calc(max(22px,env(safe-area-inset-bottom)) + 70px);transform:translate(-50%,8px);display:flex;align-items:center;gap:12px;padding:11px 18px 11px 14px;opacity:0;transition:.45s;max-width:calc(100% - 32px)}
+#hint.on{opacity:1;transform:translate(-50%,0)}
+#hint .ph{flex:none;width:14px;height:24px;border:2px solid var(--ink);border-radius:4px;animation:sway 2.6s ease-in-out infinite;opacity:.9}
+#hint.noph .ph{display:none}
+@keyframes sway{0%,100%{transform:rotate(-14deg) translateX(-3px)}50%{transform:rotate(14deg) translateX(3px)}}
+#label{position:absolute;left:0;top:0;transform:translate(-50%,-100%);text-align:center;opacity:0;transition:opacity .6s;padding:10px 18px 11px;border-radius:20px;white-space:nowrap}
+#label.on{opacity:1}
+#label .l1{font:italic 500 21px/1.1 'Cormorant Garamond',Georgia,serif;margin:0}
+#label .l2{font-size:12.5px;color:var(--soft);margin:3px 0 0}
+#label::after{content:"";position:absolute;left:50%;bottom:-7px;width:12px;height:12px;margin-left:-6px;background:inherit;border:inherit;border-top:0;border-left:0;transform:rotate(45deg);clip-path:polygon(100% 0,100% 100%,0 100%)}
+#bar{position:absolute;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:14px;opacity:0;transition:.45s;pointer-events:none}
+#bar.on{opacity:1}
+#bar.on button{pointer-events:auto}
+#bar button{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;cursor:pointer;padding:0}
+#bar svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#reticle{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;border:1.5px solid rgba(255,255,255,.75);opacity:0;transition:opacity .3s;box-shadow:0 0 14px rgba(187,169,255,.6)}
+#reticle.on{opacity:.8;animation:ping 1.8s ease-out infinite}
+@keyframes ping{0%{transform:scale(.7);opacity:.85}100%{transform:scale(1.25);opacity:0}}
+</style>
+<div id="overlay" class="off">
+  <div id="toast" class="pill" role="status" aria-live="polite"></div>
+  <div id="reticle" aria-hidden="true"></div>
+  <div id="label" class="pill"><p class="l1">Something is hiding here…</p><p class="l2">tap to discover</p></div>
+  <div id="hint" class="pill" aria-live="polite"><span class="ph" aria-hidden="true"></span><span id="hintText"></span></div>
+  <nav id="bar" aria-label="Garden controls">
+    <button class="pill" id="bReset" aria-label="Start over" title="Start over"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg></button>
+    <button class="pill" id="bNew" aria-label="Discover another" title="Discover another"><svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/></svg></button>
+    <button class="pill" id="bExit" aria-label="Leave" title="Leave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </nav>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
