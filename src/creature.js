@@ -215,7 +215,7 @@ export class Creature {
     g.setAttribute('aRestN', new THREE.BufferAttribute(mesh.nrm.slice(), 3));
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-    g.setIndex(mesh.idx.length > 65535 * 3 ? mesh.idx : mesh.idx);
+    g.setIndex(mesh.idx);
     this.vertexCount = nV;
 
     const u = this.u, pc = (k) => ({ value: C(pal[k]) });
@@ -481,7 +481,7 @@ export class Creature {
   }
 
   // emergence clipping: hide everything below world-space plane (normal up, through point)
-  setClip(point, normal) { if (point) this.clip.setFromNormalAndCoplanarPoint(normal, point); else this.clip.set(V(0, 1, 0), 1e3); }
+  setClip(point, normal) { if (point) this.clip.setFromNormalAndCoplanarPoint(normal, point); else { this.clip.normal.set(0, 1, 0); this.clip.constant = 1e3; } }
 
   // world-root-space spheres for tap tests
   proxies() {

@@ -23,9 +23,10 @@ function woodTexture() {
 export class Preview {
   constructor(renderer, scene, camera, world) {
     this.renderer = renderer; this.scene = scene; this.camera = camera; this.world = world;
-    const pm = new THREE.PMREMGenerator(renderer);
-    this.env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    pm.dispose();
+    const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
+    this.env = pm.fromScene(room, 0.04).texture;
+    room.dispose(); pm.dispose(); // only the baked environment map is kept
+    this.fog = new THREE.Fog('#241c2a', 1.1, 2.9);
     const bc = document.createElement('canvas'); bc.width = 4; bc.height = 256;
     const bg = bc.getContext('2d'), gr = bg.createLinearGradient(0, 0, 0, 256);
     gr.addColorStop(0, '#0d0b13'); gr.addColorStop(0.55, '#1c1726'); gr.addColorStop(1, '#251d2b');
@@ -38,6 +39,7 @@ export class Preview {
     this.controls.target.set(0, 0.08, 0);
     this.controls.enabled = false;
     this.idleT = 0;
+    this._tgt = new THREE.Vector3(); this._off = new THREE.Vector3();
     this.controls.addEventListener('start', () => { this.idleT = -1e9; });
     this.controls.addEventListener('end', () => { this.idleT = 0; });
   }
@@ -45,7 +47,7 @@ export class Preview {
   enter() {
     const s = this.scene;
     s.environment = this.env; s.environmentIntensity = 0.45; s.background = this.bg;
-    s.fog = new THREE.Fog('#241c2a', 1.1, 2.9);
+    s.fog = this.fog;
     s.add(this.table);
     this.world.mode = 'preview';
     this.world.root.matrixAutoUpdate = true;
@@ -55,6 +57,7 @@ export class Preview {
     this.controls.target.set(0, 0.06, 0);
     this.controls.enabled = true;
     this.controls.update();
+    this.idleT = 0;
     this.active = true;
   }
 
@@ -73,11 +76,11 @@ export class Preview {
     this.idleT += dt;
     const ph = this.world.phase, tr = this.world.tr;
     if (this.idleT > 2.5) {
-      const tgt = ph === 'box' ? new THREE.Vector3(0, 0.04, 0) : new THREE.Vector3(0, tr > 3 ? 0.135 : 0.05, 0.02);
+      const tgt = ph === 'box' ? this._tgt.set(0, 0.04, 0) : this._tgt.set(0, tr > 3 ? 0.135 : 0.05, 0.02);
       const dist = ph === 'box' ? 0.4 : tr > 3 ? 0.84 : 0.48;
       const k = 1 - Math.exp(-dt * 0.8);
       this.controls.target.lerp(tgt, k);
-      const off = this.camera.position.clone().sub(this.controls.target);
+      const off = this._off.copy(this.camera.position).sub(this.controls.target);
       off.setLength(off.length() + (dist - off.length()) * k);
       this.camera.position.copy(this.controls.target).add(off);
     }

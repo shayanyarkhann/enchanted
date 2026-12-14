@@ -8,13 +8,20 @@ import { Preview } from './preview.js';
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 const TEST = q.has('test');
-const XRTEST = q.has('xrtest'); // emulated-AR harness (tools/xrtest.py)
+const XRTEST = q.has('xrtest'); // emulated-AR harness (tests/helpers/xr-mock.js)
 const SPEED = +q.get('speed') || 1;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 // ---------- renderer & scene
 const W0 = TEST ? +q.get('w') || 540 : innerWidth, H0 = TEST ? +q.get('h') || 720 : innerHeight;
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: TEST || XRTEST });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: TEST || XRTEST });
+} catch (e) {
+  // three.js needs WebGL 2: without it nothing can be drawn, in AR or in 3D
+  if (window.__bootFail) window.__bootFail('This browser can’t draw 3D graphics here (WebGL 2 is unavailable or turned off), so the garden can’t appear. Try an up-to-date Chrome, Edge, Firefox or Safari.', false);
+  throw e;
+}
 renderer.setPixelRatio(TEST ? 1 : Math.min(devicePixelRatio, 2));
 renderer.setSize(W0, H0);
 renderer.toneMapping = THREE.NeutralToneMapping;
@@ -27,23 +34,28 @@ $('stage').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(48, W0 / H0, 0.01, 40);
 
-// ---------- UI helpers
+// ---------- UI helpers (idempotent: the live regions only change, and announce, when the text does)
 const ui = {
-  hintT: null,
+  hintT: null, hintText: '', hintPhone: false,
   hint(text, secs = 0, phone = false) {
-    clearTimeout(this.hintT);
     const h = $('hint');
-    if (!text) { h.classList.remove('on'); return; }
-    $('hintText').textContent = text; h.classList.toggle('noph', !phone); h.classList.add('on');
-    if (secs) this.hintT = setTimeout(() => h.classList.remove('on'), secs * 1000);
+    if (!text) { clearTimeout(this.hintT); this.hintT = null; this.hintText = ''; h.classList.remove('on'); return; }
+    if (text === this.hintText && phone === this.hintPhone && !secs && !this.hintT && h.classList.contains('on')) return;
+    clearTimeout(this.hintT); this.hintT = null;
+    if (text !== this.hintText) $('hintText').textContent = text;
+    this.hintText = text; this.hintPhone = phone;
+    h.classList.toggle('noph', !phone); h.classList.add('on');
+    if (secs) this.hintT = setTimeout(() => { this.hintT = null; this.hintText = ''; h.classList.remove('on'); }, secs * 1000);
   },
-  toastT: null,
+  toastT: null, toastText: '',
   toast(text, secs = 5) {
-    clearTimeout(this.toastT);
     const t = $('toast');
-    if (!text) { t.classList.remove('on'); return; }
-    t.textContent = text; t.classList.add('on');
-    if (secs) this.toastT = setTimeout(() => t.classList.remove('on'), secs * 1000);
+    if (!text) { clearTimeout(this.toastT); this.toastT = null; this.toastText = ''; t.classList.remove('on'); return; }
+    if (text === this.toastText && !secs && !this.toastT && t.classList.contains('on')) return;
+    clearTimeout(this.toastT); this.toastT = null;
+    if (text !== this.toastText) t.textContent = text;
+    this.toastText = text; t.classList.add('on');
+    if (secs) this.toastT = setTimeout(() => { this.toastT = null; this.toastText = ''; t.classList.remove('on'); }, secs * 1000);
   },
   bar(on) { $('bar').classList.toggle('on', on); },
 };
@@ -53,10 +65,14 @@ const NOTICES = {
   'dark': 'It’s quite dark. A little more light helps me see the room.',
 };
 const noticed = new Set();
-function onNotice(k) { if (noticed.has(k) && k !== 'dark') return; noticed.add(k); setTimeout(() => ui.toast(NOTICES[k], 6), noticed.size * 1500); }
+function onNotice(k) {
+  if (noticed.has(k) && k !== 'dark') return;
+  noticed.add(k);
+  setTimeout(() => { if (mode === 'ar') ui.toast(NOTICES[k], 6); }, noticed.size * 1500);
+}
 
 // ---------- world
-let mode = 'intro', time = 0, last = performance.now() / 1000, scanT = 0, livingHinted = false;
+let mode = 'intro', time = 0, last = -1, scanT = 0, livingHinted = false;
 const world = new World(scene, { onPhase });
 const preview = new Preview(renderer, scene, camera, world);
 const ar = new ARSession(renderer, scene, $('overlay'), world, { onTap: (ray) => tap(ray), onEnd: () => leaveTo('intro'), onNotice });
@@ -64,12 +80,18 @@ const ar = new ARSession(renderer, scene, $('overlay'), world, { onTap: (ray) =>
 function onPhase(p) {
   if (p === 'box') {
     applyQuality();
-    ui.hint(mode === 'ar' ? 'Tap the box. Or tap the table to move it.' : 'Tap the box', 0);
-    ui.bar(true);
+    ui.hint(mode === 'ar' && ar.transient ? 'Tap the box. Or tap the table to move it.' : 'Tap the box', 0);
   } else if (p === 'reveal') { ui.hint(''); }
   else if (p === 'living') {
     if (!livingHinted) { livingHinted = true; ui.hint(mode === 'ar' ? 'Walk around them. Tap the little one, a flower, or the table.' : 'Drag to look around. Tap the little one, a flower, or the table.', 7); }
   } else if (p === 'empty') { scanT = 0; if (mode === 'ar') { ar.rescan(); } }
+  updateBar();
+}
+
+// the controls stay reachable for as long as a mode is active; the garden actions only while a garden is out
+function updateBar() {
+  const garden = world.root.visible && (world.phase === 'box' || world.phase === 'reveal' || world.phase === 'living');
+  $('bReset').disabled = !garden; $('bNew').disabled = !garden;
 }
 
 function tap(ray) {
@@ -79,6 +101,9 @@ function tap(ray) {
 }
 
 // ---------- adaptive quality (AR on phones)
+// Chrome runs ARCore sessions at the camera's 30 fps, so the frame interval alone says nothing about
+// load: quality only steps down when frames are being dropped below that pace (under ~26 fps).
+const SLOW = 1 / 26;
 const perf = { acc: 0, n: 0, level: 0 };
 function applyQuality() {
   const L = perf.level, k = world.key;
@@ -88,17 +113,17 @@ function applyQuality() {
     world.motes.ambient.geometry.setDrawRange(0, 70);
   }
 }
-function samplePerf(dt) {
-  if (mode !== 'ar') return;
-  perf.acc += dt; perf.n++;
+function samplePerf(interval) {
+  if (mode !== 'ar' || !(interval > 0) || interval > 0.25) return; // ignore pauses (backgrounded, permission sheets)
+  perf.acc += interval; perf.n++;
   if (perf.acc > 3) {
     const avg = perf.acc / perf.n; perf.acc = 0; perf.n = 0;
-    if (avg > 1 / 40 && perf.level < 2) { perf.level++; applyQuality(); }
+    if (avg > SLOW && perf.level < 2) { perf.level++; applyQuality(); }
   }
 }
 
 // ---------- per-frame
-const camPos = V();
+const camPos = V(), bufSize = new THREE.Vector2();
 let lostShown = false;
 function step(dt, xrFrame) {
   if (mode === 'ar') {
@@ -116,8 +141,8 @@ function step(dt, xrFrame) {
   } else if (mode === 'preview') {
     preview.update(dt);
     camPos.copy(camera.position);
-    const s = renderer.getDrawingBufferSize(new THREE.Vector2());
-    occ.vp.value.set(0, 0, s.x, s.y);
+    renderer.getDrawingBufferSize(bufSize);
+    occ.vp.value.set(0, 0, bufSize.x, bufSize.y);
     if (world.phase === 'empty') { scanT += dt; if (scanT > 0.9) { world.place(); } }
   }
   world.update(dt, time, camPos);
@@ -137,72 +162,113 @@ function placeLabel() {
   el.classList.add('on');
 }
 
-function frame(_, xrFrame) {
-  const now = performance.now() / 1000, dt = Math.min(0.05, Math.max(0, now - last)) * SPEED;
-  last = now; time += dt;
+let cleared = false;
+function frame(t, xrFrame) {
+  // frame timestamps (not callback times) keep motion even when callbacks run late
+  const now = (t > 0 ? t : performance.now()) / 1000;
+  const interval = last < 0 ? 0 : now - last;
+  last = now;
+  if (needsFit && !renderer.xr.isPresenting) fitRenderer();
+  // nothing of the scene shows behind the intro: clear once, then idle instead of drawing empty frames
+  if (mode === 'intro' && !renderer.xr.isPresenting) {
+    if (!cleared) { renderer.clear(); cleared = true; }
+    return;
+  }
+  cleared = false;
+  const dt = Math.min(0.05, Math.max(0, interval)) * SPEED;
+  time += dt;
   step(dt, xrFrame);
   renderer.render(scene, camera);
-  samplePerf(dt);
+  samplePerf(interval);
 }
 
 // ---------- modes
 function showOverlay(on) { $('overlay').classList.toggle('off', !on); }
+function showIntro(on) {
+  const el = $('intro');
+  el.classList.toggle('gone', !on);
+  el.inert = !on; // a hidden intro must not take focus, taps or screen-reader attention
+  if (on) { const b = $('begin'); (b.disabled ? $('view3d') : b).focus({ preventScroll: true }); }
+  else if (el.contains(document.activeElement)) document.activeElement.blur();
+}
 function enterPreview() {
-  $('intro').classList.add('gone');
+  if (mode !== 'intro' || starting) return;
+  showIntro(false);
   showOverlay(true);
   mode = 'preview'; scanT = 0; livingHinted = false;
   world.root.visible = false; world.setPhase('empty');
+  world.resetLighting();
   preview.enter();
+  ui.bar(true); updateBar();
   ui.hint('Finding a good spot…');
 }
+let starting = false;
 async function startAR() {
+  if (mode !== 'intro' || starting || !arOK) return;
+  starting = true;
   $('why').textContent = '';
+  $('begin').disabled = true; $('begin').textContent = 'Starting…';
   try {
-    $('begin').disabled = true; $('begin').textContent = 'Starting…';
     world.root.visible = false; world.setPhase('empty');
-    showOverlay(true);
+    showOverlay(true); // the DOM overlay root has to be displayable when the session starts
     await ar.start();
-    mode = 'ar'; scanT = 0; livingHinted = false;
-    $('intro').classList.add('gone');
+    mode = 'ar'; scanT = 0; livingHinted = false; lostShown = false;
+    showIntro(false);
+    ui.bar(true); updateBar();
     ui.hint('Slowly look around a table or the floor', 0, true);
   } catch (e) {
+    const name = e && e.name;
     showOverlay(false);
-    $('begin').disabled = false; $('begin').textContent = 'Begin';
-    $('why').textContent = e && e.name === 'NotAllowedError'
-      ? 'Camera access was declined. Allow camera access for this site in Chrome (lock icon → Permissions), then tap Begin again.'
+    resetBegin();
+    $('why').textContent = name === 'AbortError' ? ''
+      : name === 'NotAllowedError' ? 'Camera access was declined. Allow camera access for this site in Chrome (lock icon → Permissions), then tap Begin again.'
+      : name === 'SecurityError' ? 'AR has to start from a tap. Tap Begin again.'
       : 'AR couldn’t start on this phone' + (e && e.message ? ` (${e.message})` : '') + '. You can still view the garden in 3D.';
-  }
+    fitRenderer();
+  } finally { starting = false; }
 }
+function resetBegin() { const b = $('begin'); b.textContent = arOK ? 'Begin' : 'AR isn’t available here'; b.disabled = !arOK; }
 function leaveTo(where) {
   if (mode === 'preview') preview.exit();
   mode = 'intro';
   world.root.visible = false; world.setPhase('empty');
   ui.hint(''); ui.bar(false); ui.toast(''); $('label').classList.remove('on'); $('reticle').classList.remove('on');
+  lostShown = false;
   showOverlay(false);
-  $('intro').classList.remove('gone');
-  $('begin').textContent = arOK ? 'Begin' : 'AR isn’t available here';
-  $('begin').disabled = !arOK;
+  resetBegin();
+  showIntro(true);
+  fitRenderer();
 }
 
-for (const id of ['bReset', 'bNew', 'bExit']) $(id).addEventListener('beforexrselect', (e) => e.preventDefault());
-$('bReset').addEventListener('click', () => { if (world.phase !== 'leaving') { world.leave('reset'); ui.hint(''); } });
-$('bNew').addEventListener('click', () => { if (world.phase !== 'leaving' && world.root.visible) world.leave('rediscover'); });
-$('bExit').addEventListener('click', () => { if (mode === 'ar') ar.stop(); else leaveTo('intro'); });
+// a tap on a control in the DOM overlay must not also count as a tap on the AR scene
+$('bar').addEventListener('beforexrselect', (e) => e.preventDefault());
+$('bReset').addEventListener('click', () => { if (world.leave('reset')) ui.hint(''); });
+$('bNew').addEventListener('click', () => { world.leave('rediscover'); });
+$('bExit').addEventListener('click', () => { if (mode === 'ar') ar.stop(); else if (mode === 'preview') leaveTo('intro'); });
 $('begin').addEventListener('click', startAR);
 $('view3d').addEventListener('click', enterPreview);
 
-// taps in preview mode
+// taps in preview mode: one finger (or the main mouse button), short and still; a second finger means a pinch
 let down = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  down = e.isPrimary && (e.pointerType !== 'mouse' || e.button === 0) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() } : null;
+});
 renderer.domElement.addEventListener('pointerup', (e) => {
-  if (mode !== 'preview' || !down) return;
-  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10 && performance.now() - down.t < 450) tap(preview.ray(e.clientX, e.clientY));
-  down = null;
+  const d = down; down = null;
+  if (mode !== 'preview' || !d || e.pointerId !== d.id) return;
+  if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 10 && performance.now() - d.t < 450) tap(preview.ray(e.clientX, e.clientY));
 });
-addEventListener('resize', () => {
-  if (TEST || renderer.xr.isPresenting) return;
+renderer.domElement.addEventListener('pointercancel', () => { down = null; });
+
+// size: the XR session owns the framebuffer while presenting, so a resize then is applied afterwards
+let needsFit = false;
+function fitRenderer() {
+  if (TEST) return;
+  if (renderer.xr.isPresenting) { needsFit = true; return; }
+  needsFit = false;
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
-});
+}
+addEventListener('resize', fitRenderer);
 
 // ---------- startup: what can this device do?
 let arOK = false;
@@ -223,21 +289,34 @@ let arOK = false;
   }
 })();
 
+window.__booted = true; // the boot guard in index.html stands down: the app handles its own errors from here
 if (!TEST) renderer.setAnimationLoop(frame);
 if (TEST || XRTEST) {
   // deterministic hooks for headless verification: the clock only moves when told to
   window.__E = {
     ready: true,
-    preview() { enterPreview(); return 'ok'; },
+    preview() { enterPreview(); return mode; },
     advance(sec, h = 1 / 30) { const n = Math.round(sec / h); for (let i = 0; i < n; i++) { time += h; step(h, null); } return `${world.phase}/${world.brain.state}`; },
     render() { renderer.render(scene, camera); return 'ok'; },
     cam(p, l) { preview.idleT = -1e9; camera.position.set(...p); preview.controls.target.set(...l); camera.lookAt(...l); return 'ok'; },
     autocam() { preview.idleT = 3; return 'ok'; },
     tapToward(p) { const t = V(...p); return tap(new THREE.Ray(camera.position.clone(), t.sub(camera.position).normalize())) || 'miss'; },
-    info() {
-      const c = world.creature, b = world.brain;
-      return JSON.stringify({ mode, ar: { placed: !!ar.placed, anchored: !!ar.anchor, has: ar.has, tracking: ar.tracking, depthOn: occ.on.value, depthSize: [occ._w, occ._h] }, phase: world.phase, state: b.state, sub: b.sub, pos: b.pos.toArray().map((v) => +v.toFixed(3)), yaw: +b.yaw.toFixed(2), buildMs: Math.round(c.buildMs), verts: c.vertexCount, calls: renderer.info.render.calls, tris: renderer.info.render.triangles });
+    state() {
+      const c = world.creature, b = world.brain, k = world.key;
+      return {
+        mode, phase: world.phase, state: b.state, sub: b.sub, rootVisible: world.root.visible, time,
+        pos: b.pos.toArray().map((v) => +v.toFixed(3)), yaw: +b.yaw.toFixed(2),
+        ar: { placed: !!ar.placed, anchored: !!ar.anchor, has: ar.has, tracking: ar.tracking, estimating: !!ar.estimating, session: !!ar.session, transient: !!ar.transient, pendingMove: !!ar.pendingMove, depthOn: occ.on.value, depthSize: [occ._w, occ._h] },
+        occVP: occ.vp.value.toArray(), known: world.known.length,
+        light: { key: +k.intensity.toFixed(3), color: k.color.getHexString(), hemi: +world.hemi.intensity.toFixed(3), est: !!world.est },
+        lilies: { growth: world.lilies.growth, bloomClock: world.lilies.bloomClock, bloom: world.lilies.heads.map((h) => +h.bloom.toFixed(3)), attract: world.lilies.main.map((s) => +s.attract.toFixed(3)) },
+        quality: perf.level, introHidden: $('intro').classList.contains('gone'), introInert: $('intro').inert,
+        bar: $('bar').classList.contains('on'), resetDisabled: $('bReset').disabled, newDisabled: $('bNew').disabled,
+        hint: ui.hintText, toast: ui.toastText, why: $('why').textContent, begin: $('begin').textContent,
+        buildMs: Math.round(c.buildMs), verts: c.vertexCount, calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
+      };
     },
-    world, THREE, camera, renderer, ar,
+    info() { return JSON.stringify(this.state()); },
+    world, THREE, camera, renderer, ar, perf, ui,
   };
 }

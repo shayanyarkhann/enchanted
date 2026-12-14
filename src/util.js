@@ -1,4 +1,6 @@
 // Shared maths, easing, seeded randomness and GLSL noise.
+import * as THREE from 'three';
+
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const seg = (t, a, b) => clamp((t - a) / (b - a));
@@ -70,7 +72,6 @@ vec3 bumpNormal(vec3 pos, vec3 n, float h, float k, float fd){
 `;
 
 // Radial-gradient texture used for soft contact shadows and light pools.
-import * as THREE from 'three';
 export function radialTexture(stops, size = 128) {
   const c = document.createElement('canvas'); c.width = c.height = size;
   const g = c.getContext('2d');

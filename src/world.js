@@ -10,12 +10,20 @@ import { Brain } from './brain.js';
 import { Motes } from './motes.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const KEY_COLOR = new THREE.Color('#fff3e8'), KEY_INTENSITY = 2.2, HEMI_INTENSITY = 0.75;
+const KEY_DIR = V(0.35, 0.85, 0.4).normalize();
 
+// Free the GPU side of a retired garden: geometry and materials, plus the instance buffers of
+// instanced meshes and the bone textures of skeletons, which geometry.dispose() does not cover.
 function disposeTree(o) {
+  const mats = new Set();
   o.traverse((n) => {
+    if (n.isInstancedMesh) n.dispose(); // instanceMatrix / instanceColor buffers
+    else if (n.isSkinnedMesh && n.skeleton) n.skeleton.dispose(); // bone texture (shared skeletons dispose safely twice)
     if (n.geometry) n.geometry.dispose();
-    if (n.material) (Array.isArray(n.material) ? n.material : [n.material]).forEach((m) => m.dispose());
+    for (const m of [n.material, n.customDepthMaterial, n.customDistanceMaterial].flat()) if (m) mats.add(m);
   });
+  mats.forEach((m) => m.dispose());
 }
 
 export class World {
@@ -56,7 +64,7 @@ export class World {
   }
 
   _lights(scene) {
-    const key = new THREE.DirectionalLight('#fff3e8', 2.2);
+    const key = new THREE.DirectionalLight(KEY_COLOR, KEY_INTENSITY);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.radius = 5; key.shadow.blurSamples = 12;
@@ -66,22 +74,31 @@ export class World {
     key.target = this.keyTarget;
     scene.add(key);
     this.key = key;
-    this.keyDir = V(0.35, 0.85, 0.4).normalize();
+    this.keyDir = KEY_DIR.clone();
     this.keyDirGoal = this.keyDir.clone();
-    this.hemi = new THREE.HemisphereLight('#f2eeff', '#4a3a2e', 0.75);
+    this.hemi = new THREE.HemisphereLight('#f2eeff', '#4a3a2e', HEMI_INTENSITY);
     scene.add(this.hemi);
     this.glow = new THREE.PointLight('#ff9fd0', 0, 0.5, 2);
     this.glow.position.set(0, 0.05, 0);
     this.content.add(this.glow);
   }
 
-  // light estimate from AR (world-space direction toward the light, linear color, intensity)
-  setEstimate(est) {
-    if (!est) { this.est = null; return; }
-    this.est = est;
-    const d = est.dir.clone().normalize();
+  // light estimate from AR (world-space direction toward the light, linear color, intensity);
+  // setEstimate(null) when there is none: the rig eases back to its own soft studio light
+  setEstimate(dir, color, intensity) {
+    if (!dir) { this.est = null; this.keyDirGoal.copy(KEY_DIR); return; }
+    const e = this.est || (this.est = { color: new THREE.Color(), intensity: 1 });
+    e.color.copy(color); e.intensity = intensity;
+    const d = this.keyDirGoal.copy(dir).normalize();
     if (d.y < 0.45) { d.y = 0.45; d.normalize(); } // keep shadows readable and on the table
-    this.keyDirGoal.copy(d);
+  }
+
+  // the studio rig as it is before any estimate (on entering a mode, so nothing carries over)
+  resetLighting() {
+    this.est = null;
+    this.key.color.copy(KEY_COLOR); this.key.intensity = KEY_INTENSITY;
+    this.hemi.intensity = HEMI_INTENSITY;
+    this.keyDir.copy(KEY_DIR); this.keyDirGoal.copy(KEY_DIR);
   }
 
   _ground() {
@@ -128,22 +145,37 @@ export class World {
     this.known.push(p.clone().setY(0));
   }
 
+  // the garden moved (from root matrix `from` to `to`): carry the known samples into the new frame,
+  // keeping only those that still lie on the new spot's surface and within walking reach
+  rebaseKnown(from, to) {
+    const m = new THREE.Matrix4().copy(to).invert().multiply(from), p = V();
+    this.known = this.known.filter((k) => {
+      p.copy(k).applyMatrix4(m);
+      if (Math.abs(p.y) > 0.015 || Math.hypot(p.x, p.z) > 0.31) return false;
+      k.set(p.x, 0, p.z);
+      return true;
+    });
+  }
+
   // call after the root transform has been set (by the AR anchor or the preview)
+  // (also when a garden is placed again: everything starts from a closed box, nothing carries over)
   place() {
     this.root.visible = true;
     this.content.scale.setScalar(1);
     this.box.reset();
-    this.tr = 0; this.fx = {};
-    this.lilies.group.visible = false; this.lilies.setGrowth(0); this.lilies.bloomClock = -1;
-    this.brain.hide();
+    this.tr = 0; this.fx = {}; this.leaveT = 0;
+    this.lilies.group.visible = false; this.lilies.reset();
+    this.brain.reset();
     this.motes.uni.uMode.value = 0; this.motes.clear();
+    this.glow.intensity = 0;
     this.ringT = 0;
     this.setPhase('box');
   }
 
   startReveal() { if (this.phase === 'box') { this.box.open(); this.tr = 0; this.fx = {}; this.setPhase('reveal'); } }
 
-  leave(next) { if (this.phase === 'leaving') return; this.leaveT = 0; this.leaveNext = next; this.motes.burst(4, V(0, 0.08, 0)); this.motes.burst(2, V(0, 0.05, 0)); this.setPhase('leaving'); }
+  // nothing to leave while already leaving, or while no garden is out (the root is hidden)
+  leave(next) { if (this.phase === 'leaving' || !this.root.visible) return false; this.leaveT = 0; this.leaveNext = next; this.motes.burst(4, V(0, 0.08, 0)); this.motes.burst(2, V(0, 0.05, 0)); this.setPhase('leaving'); return true; }
 
   tap(rayWorld) {
     if (!this.root.visible) return null;
@@ -172,17 +204,22 @@ export class World {
   update(dt, time, camWorld) {
     shared.uTime.value = time;
     this.root.updateMatrixWorld(true);
-    const camLocal = this.root.worldToLocal(camWorld.clone());
+    const T = this._t || (this._t = { cam: V(), kt: V(), n: V(), c: V() });
+    const camLocal = this.root.worldToLocal(T.cam.copy(camWorld));
     const once = (k, f) => { if (!this.fx[k]) { this.fx[k] = 1; f(); } };
 
-    // lighting follows the (smoothed) estimate
+    // lighting follows the (smoothed) estimate, and eases back to the studio rig without one
     this.keyDir.lerp(this.keyDirGoal, 1 - Math.exp(-dt * 1.5)).normalize();
     if (this.est) {
       this.key.color.copy(this.est.color);
       this.key.intensity = damp(this.key.intensity, clamp(this.est.intensity, 0.4, 3.2), 2, dt);
       this.hemi.intensity = damp(this.hemi.intensity, 0.0, 2, dt);
+    } else {
+      this.key.color.lerp(KEY_COLOR, 1 - Math.exp(-2 * dt));
+      this.key.intensity = damp(this.key.intensity, KEY_INTENSITY, 2, dt);
+      this.hemi.intensity = damp(this.hemi.intensity, HEMI_INTENSITY, 2, dt);
     }
-    const kt = V(); this.keyTarget.getWorldPosition(kt);
+    const kt = T.kt; this.keyTarget.getWorldPosition(kt);
     this.key.position.copy(kt).addScaledVector(this.keyDir, 1.0);
     shared.uKeyDir.value.copy(this.keyDir);
     shared.uKeyCol.value.copy(this.key.color).multiplyScalar(this.key.intensity / 2.2);
@@ -234,8 +271,8 @@ export class World {
     this.brain.update(dt, time, camLocal, camWorld);
     // emergence clip plane: nothing of the creature shows below the moss while it pushes up
     if (this.brain.state === 'emerge' && this.brain.sink > 0.0005) {
-      const n = V(0, 1, 0).transformDirection(this.root.matrixWorld);
-      this.creature.setClip(this.root.localToWorld(V(0, BOX.bedY - 0.0004, 0)), n);
+      const n = T.n.set(0, 1, 0).transformDirection(this.root.matrixWorld);
+      this.creature.setClip(this.root.localToWorld(T.c.set(0, BOX.bedY - 0.0004, 0)), n);
     } else this.creature.setClip(null);
     // contact shadow follows the creature
     const cv = this.creature.group.visible && this.brain.sink < 0.01;

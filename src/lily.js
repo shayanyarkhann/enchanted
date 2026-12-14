@@ -140,6 +140,9 @@ function fibreGeometry(r) {
   return g;
 }
 
+// scratch for Stem.compute and the per-frame writers (not re-entrant: no per-frame garbage)
+const _q = new THREE.Quaternion(), _d = V(), _p = V(), _dir = V(), _axis = V(), _wp = V(), _ref = V(), _Y = V(0, 1, 0);
+
 class Stem {
   constructor(o) {
     Object.assign(this, { S: 26, M: 7, r0: 0.0024, r1: 0.0016, flex: 0.06, bend: 0.3, delay: 0, attract: 0 }, o);
@@ -154,19 +157,19 @@ class Stem {
   // Build the centreline for growth g and wind vector w (world-root space).
   compute(g, w, time) {
     this.g = g;
-    const q = new THREE.Quaternion(), d = V(), p = V();
+    const q = _q, d = _d, p = _p;
     let dir0 = this.dir0, axis = this.bendAxis;
     if (this.parent) {
       const P = this.parent, i = Math.round(this.at * P.S);
       p.copy(P.pts[i]);
-      dir0 = V().copy(P.T[i]).lerp(this.out, 0.7).normalize();
-      axis = V().crossVectors(dir0, V(0, 1, 0)).normalize();
+      dir0 = _dir.copy(P.T[i]).lerp(this.out, 0.7).normalize();
+      axis = _axis.crossVectors(dir0, _Y).normalize();
       if (axis.lengthSq() < 1e-6) axis.set(1, 0, 0);
     } else p.copy(this.base);
     const L = this.length * Math.max(g, 1e-4);
     const sway = Math.sin(time * 1.25 + this.phase) * 0.6 + noise1(time * 0.6 + this.phase) * 0.4;
     const swayP = Math.sin(time * 0.93 + this.phase * 1.7);
-    const wPerp = V(-w.z, 0, w.x);
+    const wPerp = _wp.set(-w.z, 0, w.x);
     for (let i = 0; i <= this.S; i++) {
       const s = i / this.S;
       q.setFromAxisAngle(axis, this.bend * s * (1 + 1.4 * (1 - g)));
@@ -181,7 +184,7 @@ class Stem {
     }
     // parallel-transport frames
     const t0 = this.T[0];
-    const ref = Math.abs(t0.x) < 0.9 ? V(1, 0, 0) : V(0, 0, 1);
+    const ref = Math.abs(t0.x) < 0.9 ? _ref.set(1, 0, 0) : _ref.set(0, 0, 1);
     this.N[0].crossVectors(t0, ref).normalize();
     this.B[0].crossVectors(t0, this.N[0]);
     for (let i = 1; i <= this.S; i++) {
@@ -487,6 +490,13 @@ export class Lilies {
 
   setGrowth(g) { this.growth = clamp(g); }
 
+  // back to unopened buds on bare stems (the garden is placed again)
+  reset() {
+    this.growth = 0; this.bloomClock = -1;
+    for (const h of this.heads) { h.bloom = 0; h.shiver = 0; }
+    for (const st of this.stems) { st.attract = 0; st.attractDir.set(0, 1, 0); }
+  }
+
   // A stem bends its head toward a point (the creature sniffing it).
   attract(i, target, amount) {
     const st = this.main[i];
@@ -535,7 +545,7 @@ export class Lilies {
       styT: new THREE.Matrix4().makeTranslation(this.styleTip.x, this.styleTip.y, this.styleTip.z),
       tilt: new THREE.Matrix4().makeRotationX(0.06),
     });
-    const m = W.m, q = W.q, q2 = W.q2, sc = W.sc, Y = V(0, 1, 0);
+    const m = W.m, q = W.q, q2 = W.q2, sc = W.sc, Y = _Y;
     const st4 = this.aState.array;
     let fibreHeads = 0;
     this.heads.forEach((h, hi) => {
@@ -584,7 +594,7 @@ export class Lilies {
   }
 
   _writeStems() {
-    const P = this.sPos.array, N = this.sNor.array, off = V();
+    const P = this.sPos.array, N = this.sNor.array, off = _d;
     for (const st of this.stems) {
       for (let i = 0; i <= st.S; i++) {
         const s = i / st.S;
@@ -601,7 +611,8 @@ export class Lilies {
   }
 
   _writeLeaves(time) {
-    const m = new THREE.Matrix4(), X = V(), Y = V(), Z = V(), rr = V(), T = V(), p = V(), sv = V();
+    const L = this._wl || (this._wl = { m: new THREE.Matrix4(), X: V(), Y: V(), Z: V(), rr: V(), T: V(), p: V(), sv: V() });
+    const { m, X, Y, Z, rr, T, p, sv } = L;
     const ls = this.aLeafSt.array;
     this.leaves.forEach((l, i) => {
       let g, sc, open;

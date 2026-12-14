@@ -11,20 +11,35 @@ export class Brain {
   // env: { groundY(x,z), walkable(x,z), toWorld(v), lilies, box, motes(kind, posLocal), bedY, boxOpen() }
   constructor(creature, env, seed = 1) {
     this.c = creature; this.env = env; this.r = rng(seed * 31 + 5);
-    this.pos = V(); this.yaw = 0; this.spd = 0; this.gy = 0; this.sink = 0; this.hop = 0; this.spin = 0; this.squash = 0;
+    this.pos = V(); this.look = V(0, 0.2, 0.5); this.gazeOff = V();
+    this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._m = new THREE.Matrix4();
+    this._init();
+  }
+
+  _init() {
+    this.pos.set(0, 0, 0); this.yaw = 0; this.spd = 0; this.gy = 0; this.sink = 0; this.hop = 0; this.spin = 0; this.squash = 0;
     this.state = 'hidden'; this.st = 0; this.sub = 0; this.data = {};
-    this.look = V(0, 0.2, 0.5); this.gazeOff = V(); this.saccadeT = 0;
+    this.gazeOff.set(0, 0, 0); this.saccadeT = 0;
     this.blinkT = 2; this.blinkP = -1; this.lidClosed = 0; this.squint = 0;
     this.headYaw = 0; this.headPitch = 0; this.headRoll = 0; this.hyVel = 0; this.hpVel = 0;
     this.pitch = 0; this.curl = 0; this.gait = 0; this.turnRate = 0; this.tilt = 0;
     this.now = 0; this.lastInteract = 0; this.lastLook = -99; this.lastSniff = -99; this.recent = [];
-    this.prevD = null; this.idleDur = 2; this.path = [];
-    this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._m = new THREE.Matrix4();
+    this.prevD = null; this.idleDur = 2; this.path = []; this.release = null;
+  }
+
+  // a creature that has not come out yet (the garden is being placed again)
+  reset() {
+    const att = this.state === 'sniff' ? this.data.stem : null;
+    this._init();
+    if (att != null) this.env.lilies.attract(att, null, 0);
+    this.hide();
   }
 
   get P() { return this.c.personality; }
 
   go(state, data = {}) {
+    // a sniff cut short (a tap, a flower, the viewer) lets its stem spring back instead of staying bent
+    if (this.state === 'sniff' && this.data.att > 0) this.release = { stem: this.data.stem, amt: this.data.att };
     this.state = state; this.st = 0; this.sub = 0; this.data = data;
     if (state !== 'idle') { this.recent.push(state); if (this.recent.length > 3) this.recent.shift(); }
     if (state === 'idle') this.idleDur = 1.8 + this.r() * 4 * (1.2 - this.P.energy * 0.5);
@@ -134,6 +149,13 @@ export class Brain {
     const appr = this.prevD == null ? 0 : (this.prevD - dCam) / Math.max(dt, 1e-3);
     this.prevD = dCam;
     const w = { speed: 0, pitch: 0, look: camLocal, lookAmt: 0.35, tilt: 0, squint: 0, glow: 0.6, flare: 0, flat: 0, closed: 0, curl: 0, breath: 0.8 };
+    if (this.release) {
+      const r = this.release;
+      r.amt *= Math.exp(-dt * 3);
+      if (r.amt < 0.004) r.amt = 0;
+      this.env.lilies.attract(r.stem, null, r.amt);
+      if (!r.amt) this.release = null;
+    }
 
     // reactions to the viewer that interrupt ordinary behaviours
     if (['idle', 'walk', 'look'].includes(this.state)) {
@@ -283,13 +305,14 @@ export class Brain {
     w.pitch = -0.5 * smooth(seg(t, 0, 0.6)) * (1 - seg(t, 3.6, 4.2));
     w.look = hd ? hd.pos : base.clone().setY(0.2); w.lookAmt = 1;
     const att = smooth(seg(t, 0.4, 1.4)) * (1 - smooth(seg(t, 3.4, 4.4)));
-    env.lilies.attract(this.data.stem, this.headLocal(), 0.5 * att);
+    this.data.att = 0.5 * att;
+    env.lilies.attract(this.data.stem, this.headLocal(), this.data.att);
     if (t > 1.0 && t < 2.2) this.headPitch += Math.sin(t * 38) * 0.012;
     if (t > 1.3 && !this.data.pollen) { this.data.pollen = 1; if (hd) env.motes(1, hd.pos); }
     if (!this.data.sneezeRoll) this.data.sneezeRoll = this.r() < 0.35 ? 1 : -1;
     if (this.data.sneezeRoll > 0 && t > 2.6 && t < 3.0) { this.headPitch += 0.05 * Math.sin(seg(t, 2.6, 3.0) * Math.PI); w.flare = 1; w.closed = pulse(t, 2.6, 3.0); if (!this.data.snz) { this.data.snz = 1; env.motes(2, this.headLocal()); } }
     w.glow = 0.9;
-    if (t > 4.4) { env.lilies.attract(this.data.stem, null, 0); this.go('idle'); }
+    if (t > 4.4) { env.lilies.attract(this.data.stem, null, 0); this.data.att = 0; this.go('idle'); }
   }
 
   // ---- pose → bones
