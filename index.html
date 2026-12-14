@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Enchanted</title>
+<meta name="description" content="A tiny magical garden that appears on your table in augmented reality: a keepsake box unfolds, glowing lilies bloom, and a small luminous creature climbs out to explore. With a 3D preview for devices without AR.">
 <meta name="claude:search" content="An augmented reality garden for Android phones: a small hexagonal keepsake box appears on your table, and when tapped it unfolds like a flower, glowing lilies grow and bloom, and a tiny luminous axolotl-like creature climbs out to explore. Includes a 3D preview on a virtual table for devices without AR. Similar to AR pet and magical creature experiences.">
 <meta name="theme-color" content="#120e18">
 <link rel="manifest" href="manifest.webmanifest">
@@ -17,16 +18,12 @@
 html,body{margin:0;height:100%;background:var(--night);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none}
 button{font:inherit;color:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-</style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/OrbitControls.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/controls/OrbitControls.js","three/addons/XREstimatedLight.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/webxr/XREstimatedLight.js","three/addons/RoomEnvironment.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/environments/RoomEnvironment.js","three/addons/BufferGeometryUtils.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/utils/BufferGeometryUtils.js"}}</script>
-</head>
-<body>
-<style>
+[hidden]{display:none!important}
 #stage,#stage canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#intro{position:fixed;inset:0;display:grid;place-items:center;padding:24px max(24px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));
+#intro{position:fixed;inset:0;display:flex;overflow-y:auto;overscroll-behavior:contain;padding:24px max(24px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));
   background:radial-gradient(120% 80% at 50% 108%,#3a1830 0%,rgba(58,24,48,0) 60%),radial-gradient(90% 60% at 50% -10%,#221a3a 0%,rgba(34,26,58,0) 70%),var(--night);z-index:5;transition:opacity .6s}
 #intro.gone{opacity:0;pointer-events:none}
-.card{width:min(440px,100%);text-align:center;position:relative}
+.card{width:min(440px,100%);margin:auto;text-align:center;position:relative}
 .sigil{width:132px;height:132px;margin:0 auto 18px;position:relative}
 .sigil i{position:absolute;left:50%;top:50%;width:26px;height:66px;margin:-66px 0 0 -13px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;
   background:linear-gradient(#ffd9ea,#e5427f 70%,#8f1a4c);transform-origin:50% 100%;opacity:.92;box-shadow:0 0 18px rgba(229,66,127,.55);animation:breathe 5s ease-in-out infinite}
@@ -41,21 +38,7 @@ h1{font:italic 500 clamp(36px,9vw,50px)/1.05 'Cormorant Garamond',Georgia,serif;
 .go:focus-visible,.alt:focus-visible,#bar button:focus-visible{outline:2px solid var(--lav);outline-offset:3px}
 #why{margin:16px auto 0;color:#f3c6d8;font-size:14px;max-width:38ch;min-height:1px}
 .fine{margin-top:18px;color:#8f829c;font-size:13px}
-</style>
-<div id="stage"></div>
-<section id="intro" aria-labelledby="t">
-  <div class="card">
-    <div class="sigil" aria-hidden="true"><i style="transform:rotate(0deg)"></i><i style="transform:rotate(60deg)"></i><i style="transform:rotate(120deg)"></i><i style="transform:rotate(180deg)"></i><i style="transform:rotate(240deg)"></i><i style="transform:rotate(300deg)"></i><b></b></div>
-    <h1 id="t">Something small is waiting</h1>
-    <p class="lede">Point your phone at a table or the floor and look closely. A box will appear. Open it, and meet whoever lives inside.</p>
-    <button class="go" id="begin" disabled>Checking your phone…</button>
-    <button class="alt" id="view3d">View in 3D instead</button>
-    <p id="why" role="status"></p>
-    <p class="fine">Uses your camera for augmented reality. Nothing is recorded or sent anywhere.</p>
-  </div>
-</section>
-
-<style>
+@media (max-height:500px){.sigil{display:none}h1{font-size:clamp(30px,8vh,40px);margin-bottom:10px}.lede{margin-bottom:18px}.fine{margin-top:12px}}
 #overlay{position:fixed;inset:0;pointer-events:none;z-index:4;font-size:15px}
 #overlay.off{display:none}
 .pill{background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:999px;box-shadow:0 8px 28px rgba(0,0,0,.25)}
@@ -79,16 +62,69 @@ h1{font:italic 500 clamp(36px,9vw,50px)/1.05 'Cormorant Garamond',Georgia,serif;
 #reticle{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;border:1.5px solid rgba(255,255,255,.75);opacity:0;transition:opacity .3s;box-shadow:0 0 14px rgba(187,169,255,.6)}
 #reticle.on{opacity:.8;animation:ping 1.8s ease-out infinite}
 @keyframes ping{0%{transform:scale(.7);opacity:.85}100%{transform:scale(1.25);opacity:0}}
+#bar button:disabled{opacity:.38;cursor:default}
 </style>
+<script>
+// Boot guard: if the app can't load or start (offline, a blocked CDN, a browser without import maps
+// or WebGL 2, an error during startup), say so instead of leaving "Checking your phone…" up forever.
+(function () {
+  var failed = false;
+  window.__bootFail = function (msg, retry) {
+    if (failed || window.__booted) return;
+    failed = true;
+    var show = function () {
+      var b = document.getElementById('begin'), v = document.getElementById('view3d'), w = document.getElementById('why');
+      if (!b || !w) return;
+      var nb = b.cloneNode(false); // a fresh button: nothing the app may have attached stays on it
+      nb.className = 'go';
+      if (retry === false) { nb.disabled = true; nb.textContent = 'The garden can’t grow here'; }
+      else { nb.disabled = false; nb.textContent = 'Try again'; nb.addEventListener('click', function () { location.reload(); }); }
+      b.parentNode.replaceChild(nb, b);
+      if (v) v.hidden = true;
+      var old = !(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'));
+      w.textContent = msg || (old ? 'This browser is too old to grow the garden. Please update it, or open the link in an up-to-date Chrome.'
+        : 'The garden couldn’t load. Check your connection, then try again.');
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
+  };
+  window.addEventListener('error', function (e) {
+    if (window.__booted) return;
+    var t = e.target;
+    if (t && t !== window) { if (t.tagName === 'SCRIPT') window.__bootFail(); return; } // fonts and icons are not fatal
+    var f = e.filename || '';
+    if (f && f.indexOf(location.origin) !== 0 && f.indexOf('https://cdn.jsdelivr.net/') !== 0) return; // extensions etc.
+    window.__bootFail();
+  }, true);
+})();
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/OrbitControls.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/controls/OrbitControls.js","three/addons/XREstimatedLight.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/webxr/XREstimatedLight.js","three/addons/RoomEnvironment.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/environments/RoomEnvironment.js","three/addons/BufferGeometryUtils.js":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/utils/BufferGeometryUtils.js"}}</script>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js">
+</head>
+<body>
+<div id="stage"></div>
+<section id="intro" aria-labelledby="t">
+  <div class="card">
+    <div class="sigil" aria-hidden="true"><i style="transform:rotate(0deg)"></i><i style="transform:rotate(60deg)"></i><i style="transform:rotate(120deg)"></i><i style="transform:rotate(180deg)"></i><i style="transform:rotate(240deg)"></i><i style="transform:rotate(300deg)"></i><b></b></div>
+    <h1 id="t">Something small is waiting</h1>
+    <p class="lede">Point your phone at a table or the floor and look closely. A box will appear. Open it, and meet whoever lives inside.</p>
+    <button class="go" id="begin" disabled>Checking your phone…</button>
+    <button class="alt" id="view3d">View in 3D instead</button>
+    <p id="why" role="status"></p>
+    <noscript><p class="fine">This garden needs JavaScript to grow. Please turn it on and reload.</p></noscript>
+    <p class="fine">Uses your camera for augmented reality. Nothing is recorded or sent anywhere.</p>
+  </div>
+</section>
+
 <div id="overlay" class="off">
   <div id="toast" class="pill" role="status" aria-live="polite"></div>
   <div id="reticle" aria-hidden="true"></div>
   <div id="label" class="pill"><p class="l1">Something is hiding here…</p><p class="l2">tap to discover</p></div>
   <div id="hint" class="pill" aria-live="polite"><span class="ph" aria-hidden="true"></span><span id="hintText"></span></div>
   <nav id="bar" aria-label="Garden controls">
-    <button class="pill" id="bReset" aria-label="Start over" title="Start over"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg></button>
-    <button class="pill" id="bNew" aria-label="Discover another" title="Discover another"><svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/></svg></button>
-    <button class="pill" id="bExit" aria-label="Leave" title="Leave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <button class="pill" id="bReset" aria-label="Start over" title="Start over"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg></button>
+    <button class="pill" id="bNew" aria-label="Discover another" title="Discover another"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/></svg></button>
+    <button class="pill" id="bExit" aria-label="Leave" title="Leave"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </nav>
 </div>
 <script type="module" src="src/main.js"></script>
