@@ -64,6 +64,8 @@ npx playwright install chromium   # once, if Playwright has no Chromium yet
 npm test
 ```
 
+GitHub Actions runs the same suite on every push and pull request (`.github/workflows/test.yml`).
+
 The tests use `node:test` and Playwright's Chromium. They are hermetic:
 
 - The site is served under `/enchanted/`, the way GitHub Pages serves it.
