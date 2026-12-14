@@ -1,7 +1,9 @@
 // Layout on phone screens, the boot guard's failure messages, and the idle intro.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch } from './helpers/browser.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { launch, ROOT } from './helpers/browser.mjs';
 
 let H;
 before(async () => { H = await launch(); });
@@ -50,6 +52,12 @@ test('nothing is drawn behind the intro; drawing starts with the garden', async 
   await app.close();
 });
 
+// a three.js file that differs from the pinned release by one harmless comment (as a corrupting proxy or a
+// compromised CDN would send it): the integrity hashes in index.html make the browser refuse it
+const altered = (rel) => (ctx) => ctx.route(new RegExp(`/npm/three@[\\d.]+/${rel.replace(/\./g, '\\.')}$`), (r) => r.fulfill({
+  status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' },
+  body: `${fs.readFileSync(path.join(ROOT, 'node_modules', 'three', rel), 'utf8')}\n// altered on the way\n`,
+}));
 const FAILS = {
   'the CDN is unreachable': { init: (ctx) => ctx.route(/cdn\.jsdelivr\.net/, (r) => r.fulfill({ status: 503, body: 'down' })), begin: 'Try again', why: /Check your connection/ },
   'WebGL 2 is unavailable': { init: (ctx) => ctx.addInitScript(() => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return t === 'webgl2' ? null : g.call(this, t, ...a); }; }), begin: 'The garden can’t grow here', disabled: true, why: /WebGL 2/ },
@@ -58,6 +66,8 @@ const FAILS = {
     await ctx.route(/\/enchanted\/(index\.html)?$/, async (r) => { const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace(/<script type="importmap">[\s\S]*?<\/script>/, '') }); });
   }, begin: 'Try again', why: /too old/ },
   'a module fails to evaluate': { init: (ctx) => ctx.route(/\/enchanted\/src\/world\.js$/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: 'export class World { constructor( }' })), begin: 'Try again', why: /couldn’t load/ },
+  'three.js arrives altered (the preloaded core)': { init: altered('build/three.core.js'), begin: 'Try again', why: /couldn’t load/, log: /integrity/i },
+  'three.js arrives altered (an add-on)': { init: altered('examples/jsm/controls/OrbitControls.js'), begin: 'Try again', why: /couldn’t load/, log: /integrity/i },
 };
 for (const [name, f] of Object.entries(FAILS)) {
   test(`boot guard: when ${name}, the intro says so instead of hanging`, async () => {
@@ -69,6 +79,7 @@ for (const [name, f] of Object.entries(FAILS)) {
     assert.equal(r.view3d, true, 'the 3D button is hidden: it could not work');
     assert.match(r.why, f.why);
     assert.equal(r.booted, false);
+    if (f.log) assert.ok(app.logs.some((l) => f.log.test(l.text)), `the console says why: ${JSON.stringify(app.logs)}`);
     await app.close();
   });
 }

@@ -23,7 +23,9 @@ with a short note in either case.
 ## How it is built
 
 A static site with no build step: `index.html`, ES modules in `src/` and an import map that pins
-[three.js](https://threejs.org) 0.187.0 from jsDelivr.
+[three.js](https://threejs.org) 0.187.0 from jsDelivr. The import map also carries an integrity hash
+for every three.js file the page loads, so the browser refuses any file that is not exactly that
+release.
 
 | File               | Role                                                                                           |
 | ------------------ | ---------------------------------------------------------------------------------------------- |
@@ -39,6 +41,14 @@ A static site with no build step: `index.html`, ES modules in `src/` and an impo
 | `src/occlusion.js` | Depth-based occlusion of the garden by real objects                                            |
 | `src/preview.js`   | The 3D preview: room lighting, table, orbit camera                                             |
 | `src/util.js`      | Shared maths, easing, seeded randomness and GLSL noise                                         |
+
+### Upgrading three.js
+
+1. Replace `three@0.187.0` throughout `index.html` (the import map and the two `modulepreload` links)
+   and set the same version for `three` in `package.json`'s `devDependencies`. Then run `npm install`.
+2. Run `npm run test:static`. The integrity check fails, and its message gives the new release's
+   hashes: the import map's `"integrity"` block and both preload links. Paste them into `index.html`.
+3. Run `npm test`; every suite should pass.
 
 ## Run it locally
 
@@ -74,8 +84,8 @@ The tests use `node:test` and Playwright's Chromium. They are hermetic:
 
 | Suite                     | Covers                                                                                                                    |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `tests/static.test.mjs`   | File references, manifest and icons, the import graph, the three.js version pins, module syntax, the boot guard           |
-| `tests/ui.test.mjs`       | Phone viewports in portrait and landscape, the idle intro, boot failures (CDN down, no WebGL 2, no import maps, a broken module) |
+| `tests/static.test.mjs`   | File references, manifest and icons, the import graph, the three.js version pins and integrity hashes, module syntax, the boot guard |
+| `tests/ui.test.mjs`       | Phone viewports in portrait and landscape, the idle intro, boot failures (CDN down, no WebGL 2, no import maps, a broken module, three.js altered on the way) |
 | `tests/preview.test.mjs`  | The whole 3D flow with pixel checks, Start over and Discover another, re-entry, interrupted behaviours, input handling    |
 | `tests/ar.test.mjs`       | AR against an emulated WebXR device (see below)                                                                           |
 
@@ -102,4 +112,5 @@ Because every path is relative, the app works under `/enchanted/`. The `.nojekyl
 publish the files as they are, without a Jekyll build.
 
 three.js comes from jsDelivr and the fonts from Google Fonts. If the CDN can't be reached, the
-intro explains the problem and offers **Try again**.
+intro explains the problem and offers **Try again**. The same happens if a three.js file arrives
+altered: the browser checks each file against its hash and refuses any that differ.
