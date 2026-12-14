@@ -1,0 +1,19 @@
+{
+  "name": "enchanted",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A tiny magical garden that appears on your table in augmented reality (WebXR + three.js). A static site: no build step.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "node tests/helpers/server.mjs 8080",
+    "test": "node --test --test-concurrency=1 \"tests/*.test.mjs\"",
+    "test:static": "node --test tests/static.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "three": "0.187.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
