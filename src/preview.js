@@ -4,16 +4,24 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/RoomEnvironment.js';
 
+// The grain repeats across the table, so it has to tile without a seam: every line wobbles a whole
+// number of times across the width (its two ends meet), and a line running over the top or bottom
+// edge is drawn again on the opposite side.
 function woodTexture() {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 1024;
+  const S = 1024, k1 = (2 * Math.PI) / S, k3 = 3 * k1;
+  const c = document.createElement('canvas'); c.width = S; c.height = S;
   const g = c.getContext('2d');
-  g.fillStyle = '#7d5c42'; g.fillRect(0, 0, 1024, 1024);
+  g.fillStyle = '#7d5c42'; g.fillRect(0, 0, S, S);
   for (let i = 0; i < 520; i++) {
-    const y = Math.random() * 1024, a = 0.04 + Math.random() * 0.12, w = 0.6 + Math.random() * 2.4;
+    const y = Math.random() * S, a = 0.04 + Math.random() * 0.12, w = 0.6 + Math.random() * 2.4;
     g.strokeStyle = Math.random() < 0.5 ? `rgba(60,38,24,${a})` : `rgba(170,128,92,${a})`;
-    g.lineWidth = w; g.beginPath();
-    for (let x = 0; x <= 1024; x += 32) g.lineTo(x, y + Math.sin(x * 0.006 + i) * 6 + Math.sin(x * 0.021 + i * 1.7) * 2);
-    g.stroke();
+    g.lineWidth = w;
+    for (const oy of [0, -S, S]) {
+      if (oy && (y + oy < -12 || y + oy > S + 12)) continue; // a copy only where it reaches into the canvas
+      g.beginPath();
+      for (let x = 0; x <= S; x += 32) g.lineTo(x, y + oy + Math.sin(x * k1 + i) * 6 + Math.sin(x * k3 + i * 1.7) * 2);
+      g.stroke();
+    }
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); t.anisotropy = 4;

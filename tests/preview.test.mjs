@@ -185,3 +185,21 @@ test('taps open the box; a pinch (second finger) does not count as a tap', async
   assert.equal((await app.state()).phase, 'reveal', 'a real click on the box opens it');
   await app.close();
 });
+
+test('the table\'s wood grain tiles without a seam (the texture repeats across the table)', async () => {
+  const app = await openPreview();
+  await app.ev(() => __E.preview());
+  // where the texture wraps, its last column meets its first: they should differ no more than
+  // ordinary neighbouring columns do (a seam showed as about 16 times more)
+  const m = await app.ev(() => {
+    const t = __E.world.scene.children.find((o) => o.isMesh && o.material && o.material.map && o.geometry.type === 'CircleGeometry');
+    const c = t.material.map.image, W = c.width, H = c.height, d = c.getContext('2d').getImageData(0, 0, W, H).data;
+    const col = (a, b) => { let s = 0; for (let y = 0; y < H; y++) for (let k = 0; k < 3; k++) s += Math.abs(d[(y * W + a) * 4 + k] - d[(y * W + b) * 4 + k]); return s / (H * 3); };
+    let inner = 0, n = 0;
+    for (let x = 8; x < W - 8; x += 16) { inner += col(x, x + 1); n++; }
+    return { repeats: t.material.map.wrapS === __E.THREE.RepeatWrapping, wrap: col(W - 1, 0), inner: inner / n };
+  });
+  assert.equal(m.repeats, true);
+  assert.ok(m.wrap < 2 * m.inner, `the wrap joins like any two neighbouring columns (wrap ${m.wrap.toFixed(3)}, neighbours ${m.inner.toFixed(3)})`);
+  await app.close();
+});
